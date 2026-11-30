@@ -1,0 +1,19 @@
+project:
+  type: default
+  execute-dir: project
+  render:
+    - Trabajo_individual_Ashley_bac_aguda.qmd
+lang: es
+format:
+  html:
+    toc: true
+    toc-title: Contenido
+    embed-resources: true
+    mainfont: Arial
+    fig-width: 8
+    fig-height: 4.8
+execute:
+  echo: true
+  warning: true
+  message: false
+  error: false

@@ -1,0 +1,198 @@
+---
+title: "Leucocitos y neutrófilos en LCR: análisis de su asociación"
+author: "Ashley Nicole Arredondo Juárez"
+---
+
+**Curso:** Sistematización y métodos estadísticos  
+**Docente:** Dr. Castro López, Segundo Vicente  
+**Sección:** Martes
+
+## 1. Pregunta y objetivos
+
+¿Cómo se relaciona el recuento total de leucocitos en líquido cefalorraquídeo (LCR) con el porcentaje de neutrófilos en los registros de `bac_aguda`?
+
+El objetivo es describir ambas mediciones y estimar su asociación mediante la correlación de Spearman. Este análisis individual utiliza la base del grupo 03 y aborda una pregunta distinta de la comparación de edades y del análisis de glucosa y proteína.
+
+## 2. Base y variables
+
+Se estudian `leucocitos_lcr`, recuento de leucocitos en LCR expresado en células por mm³, y `neutrofilos_lcr_pct`, porcentaje de PMN/neutrófilos en LCR. La identificación y unidades se contrastan con el [diccionario de la base ABM de Vanderbilt](https://hbiostat.org/data/repo/cabm). No se emplea el diagnóstico para seleccionar registros ni se forman grupos por diagnóstico.
+
+```{r}
+#| label: preparacion
+library(ggplot2)
+library(knitr)
+alpha <- 0.05
+numero <- function(x, digitos = 2) {
+  formatC(x, format = "f", digits = digitos, decimal.mark = ",")
+}
+valor_p <- function(x) if (x < 0.001) "< 0,001" else numero(x, 4)
+theme_set(theme_minimal(base_size = 12))
+```
+
+```{r}
+#| label: importar-base
+documento <- knitr::current_input(dir = TRUE)
+if ((length(documento) != 1L || is.na(documento) || !nzchar(documento)) &&
+    interactive() && requireNamespace("rstudioapi", quietly = TRUE) &&
+    rstudioapi::isAvailable()) {
+  documento <- rstudioapi::getSourceEditorContext()$path
+}
+raices <- getwd()
+if (length(documento) == 1L && !is.na(documento) && nzchar(documento)) {
+  raices <- unique(c(dirname(documento), raices))
+}
+raices <- unique(c(raices, dirname(raices), dirname(dirname(raices))))
+carpetas <- unique(c(raices, file.path(raices, "data"), file.path(raices, "datos"),
+                    file.path(raices, "data_para_estudiantes"),
+                    file.path(raices, "data_para_estudiantes_martes")))
+rutas <- file.path(carpetas, "bac_aguda.csv")
+disponibles <- rutas[file.exists(rutas)]
+if (!length(disponibles)) stop("Conserva bac_aguda.csv junto al QMD o en la carpeta data del proyecto.")
+base <- read.csv(disponibles[1], fileEncoding = "UTF-8",
+                 na.strings = c("", "NA"), check.names = FALSE,
+                 stringsAsFactors = FALSE)
+variables <- c("leucocitos_lcr", "neutrofilos_lcr_pct")
+stopifnot(all(variables %in% names(base)),
+          all(vapply(base[variables], is.numeric, logical(1))))
+stopifnot(all(is.finite(na.omit(base$leucocitos_lcr))),
+          all(is.finite(na.omit(base$neutrofilos_lcr_pct))),
+          all(na.omit(base$leucocitos_lcr) >= 0),
+          all(na.omit(base$neutrofilos_lcr_pct) >= 0),
+          all(na.omit(base$neutrofilos_lcr_pct) <= 100))
+leucocitos <- base$leucocitos_lcr[!is.na(base$leucocitos_lcr)]
+neutrofilos <- base$neutrofilos_lcr_pct[!is.na(base$neutrofilos_lcr_pct)]
+incluidos <- complete.cases(base[variables])
+pares <- base[incluidos, variables, drop = FALSE]
+```
+
+La base contiene `r nrow(base)` registros y `r ncol(base)` variables. Las mediciones faltantes se conservan como `NA`; no se reemplazan por cero. Se mantienen todos los valores registrados, incluidos los recuentos elevados.
+
+## 3. Disponibilidad de las mediciones
+
+```{r}
+#| label: disponibilidad
+disponibilidad <- data.frame(
+  Variable = c("Leucocitos totales en LCR", "Neutrófilos en LCR (%)"),
+  Observados = colSums(!is.na(base[variables])),
+  Faltantes = colSums(is.na(base[variables])),
+  Porcentaje_faltante = 100 * colMeans(is.na(base[variables])))
+kable(disponibilidad, digits = 2, row.names = FALSE,
+      col.names = c("Variable", "Observados", "Faltantes", "% faltante"),
+      caption = "Cuadro 1. Disponibilidad de las mediciones; denominador: registros de la base")
+```
+
+```{r}
+#| label: pares-completos
+leucocitos_observados <- !is.na(base$leucocitos_lcr)
+neutrofilos_observados <- !is.na(base$neutrofilos_lcr_pct)
+flujo <- data.frame(
+  Situacion = c("Ambas mediciones disponibles", "Solo leucocitos disponibles",
+                "Solo porcentaje de neutrófilos disponible", "Ninguna medición disponible"),
+  Registros = c(sum(leucocitos_observados & neutrofilos_observados),
+                sum(leucocitos_observados & !neutrofilos_observados),
+                sum(!leucocitos_observados & neutrofilos_observados),
+                sum(!leucocitos_observados & !neutrofilos_observados)))
+flujo$Porcentaje <- 100 * flujo$Registros / nrow(base)
+stopifnot(sum(flujo$Registros) == nrow(base))
+kable(flujo, digits = 2, row.names = FALSE,
+      col.names = c("Situación", "Registros", "% de la base"),
+      caption = "Cuadro 2. Disponibilidad conjunta de leucocitos y neutrófilos en LCR")
+```
+
+La correlación utiliza `r nrow(pares)` pares completos (`r numero(100 * nrow(pares) / nrow(base))` % de la base). Se excluyen `r sum(!incluidos)` registros por faltar al menos una medición. Al trabajar con casos completos, la asociación describe a los registros con ambas mediciones observadas; si la ausencia depende de las características del registro, el resultado podría no representar a toda la base.
+
+## 4. Descripción de las mediciones
+
+La media y desviación estándar resumen los valores en su escala original. La mediana y los cuartiles ayudan a describir el centro y la dispersión cuando hay valores extremos. El cuadro presenta los datos observados de cada variable y los pares completos que entran al análisis de correlación.
+
+```{r}
+#| label: descriptivos
+resumen <- function(x) {
+  data.frame(N = length(x), Media = mean(x), DE = sd(x), Mediana = median(x),
+             Q1 = unname(quantile(x, 0.25)), Q3 = unname(quantile(x, 0.75)),
+             Minimo = min(x), Maximo = max(x))
+}
+descriptivos <- rbind(
+  cbind(Variable = "Leucocitos en LCR", Conjunto = "Todos los observados", resumen(leucocitos)),
+  cbind(Variable = "Neutrófilos en LCR (%)", Conjunto = "Todos los observados", resumen(neutrofilos)),
+  cbind(Variable = "Leucocitos en LCR", Conjunto = "Pares completos", resumen(pares$leucocitos_lcr)),
+  cbind(Variable = "Neutrófilos en LCR (%)", Conjunto = "Pares completos", resumen(pares$neutrofilos_lcr_pct)))
+kable(descriptivos, digits = 2, row.names = FALSE,
+      caption = "Cuadro 3. Medidas descriptivas de las variables seleccionadas")
+```
+
+Entre los valores observados, la mediana del recuento de leucocitos es `r numero(median(leucocitos))` células/mm³ y la del porcentaje de neutrófilos es `r numero(median(neutrofilos))` %. El recuento de leucocitos tiene valores desde `r numero(min(leucocitos))` hasta `r numero(max(leucocitos), 0)` células/mm³, por lo que el gráfico de su distribución emplea una escala logarítmica de `x + 1` para incluir los ceros y mostrar también los recuentos altos.
+
+```{r}
+#| label: histograma-leucocitos
+#| fig-cap: "Figura 1. Distribución de los 480 recuentos observados de leucocitos en LCR; el eje usa log10(x + 1)."
+marcas_log <- c(0, 1, 10, 100, 1000, 10000, 100000)
+ggplot(data.frame(x = log10(leucocitos + 1)), aes(x = x)) +
+  geom_histogram(binwidth = 0.35, fill = "#247A70", color = "white") +
+  geom_vline(xintercept = log10(median(leucocitos) + 1),
+             linetype = 2, color = "#964C30") +
+  scale_x_continuous(breaks = log10(marcas_log + 1),
+                     labels = as.character(marcas_log)) +
+  labs(x = "Leucocitos en LCR (células/mm³; escala log10(x + 1))",
+       y = "Número de registros")
+```
+
+La escala logarítmica permite visualizar los recuentos altos junto con los bajos; no elimina ni modifica observaciones. La línea discontinua marca la mediana. En el porcentaje de neutrófilos se usa la escala original de 0 a 100 %.
+
+```{r}
+#| label: histograma-neutrofilos
+#| fig-cap: "Figura 2. Distribución de los 449 porcentajes observados de neutrófilos en LCR."
+ggplot(data.frame(neutrofilos = neutrofilos), aes(x = neutrofilos)) +
+  geom_histogram(bins = 20, boundary = 0, fill = "#964C30", color = "white") +
+  geom_vline(xintercept = median(neutrofilos), linetype = 2, color = "#247A70") +
+  scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, 20)) +
+  labs(x = "Neutrófilos en LCR (%)", y = "Número de registros")
+```
+
+## 5. Exploración de la asociación
+
+```{r}
+#| label: dispersion
+#| fig-cap: "Figura 3. Recuento de leucocitos y porcentaje de neutrófilos en los 446 pares completos."
+ggplot(pares, aes(x = log10(leucocitos_lcr + 1), y = neutrofilos_lcr_pct)) +
+  geom_point(color = "#247A70", alpha = 0.55, size = 2) +
+  scale_x_continuous(breaks = log10(marcas_log + 1), labels = as.character(marcas_log)) +
+  scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 20)) +
+  labs(x = "Leucocitos en LCR (células/mm³; escala log10(x + 1))",
+       y = "Neutrófilos en LCR (%)")
+```
+
+La nube permite observar la dirección y dispersión de la relación. El eje horizontal está transformado para facilitar la lectura de los recuentos; la prueba estadística usa los valores originales. Cada punto representa un registro con ambas mediciones disponibles. La asociación observada no significa que una variable cause cambios en la otra.
+
+## 6. Correlación de Spearman
+
+Spearman evalúa si dos variables tienden a aumentar o disminuir juntas usando el orden de los datos. Es apropiada aquí para describir una asociación monótona sin exigir una relación lineal ni normalidad de las mediciones. La hipótesis nula es que la correlación poblacional por rangos es cero; la alternativa bilateral es que es distinta de cero. Se usa α = 0,05. Como hay valores repetidos, se solicita el valor p aproximado (`exact = FALSE`), según la [documentación de R para `cor.test()`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/cor.test.html).
+
+```{r}
+#| label: prueba-spearman
+spearman <- cor.test(pares$leucocitos_lcr, pares$neutrofilos_lcr_pct,
+                     method = "spearman", alternative = "two.sided",
+                     exact = FALSE)
+rho <- unname(spearman$estimate)
+resultado <- data.frame(
+  Pares = nrow(pares), Rho = rho, Valor_p = valor_p(spearman$p.value),
+  Nivel_significacion = numero(alpha),
+  Decision = if (spearman$p.value < alpha) "Rechazar H0" else "No rechazar H0")
+kable(resultado, digits = 3, row.names = FALSE,
+      col.names = c("Pares", "Rho de Spearman", "Valor p aproximado", "Alfa", "Decisión"),
+      caption = "Cuadro 4. Asociación por rangos entre las mediciones en LCR")
+```
+
+El coeficiente estimado es `r numero(rho, 3)` y el valor p es `r valor_p(spearman$p.value)`. Como el coeficiente es positivo, en los registros completos los recuentos mayores de leucocitos tienden a acompañarse de porcentajes mayores de neutrófilos. El tamaño del coeficiente describe la asociación por rangos, no un cambio porcentual ni una probabilidad clínica. La independencia de las observaciones y la representatividad de la muestra no pueden comprobarse solo con esta base.
+
+## 7. Conclusiones
+
+1. Se observaron `r length(leucocitos)` recuentos de leucocitos y `r length(neutrofilos)` porcentajes de neutrófilos; `r sum(!incluidos)` registros no tenían ambas mediciones disponibles.
+2. En `r nrow(pares)` pares completos, Spearman estimó una asociación positiva (ρ = `r numero(rho, 3)`; p `r valor_p(spearman$p.value)`). Los valores mayores de leucocitos tendieron a coexistir con porcentajes mayores de neutrófilos.
+3. El análisis describe la asociación observada, no demuestra causalidad, no ajusta por edad ni diagnóstico y no establece un criterio diagnóstico. La cantidad de datos faltantes limita su generalización.
+
+## 8. Fuentes
+
+- Base `bac_aguda.csv`, proporcionada al grupo 03 en el curso de Sistematización y métodos estadísticos.
+- [Diccionario de la base ABM, Vanderbilt](https://hbiostat.org/data/repo/cabm): descripción de leucocitos y PMN en LCR y sus unidades.
+- [Documentación oficial de R: `stats::cor.test`](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/cor.test.html): correlación por rangos y valor p aproximado.
