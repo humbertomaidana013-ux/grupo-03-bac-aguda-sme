@@ -41,9 +41,9 @@ La PC 4.1 compara perfiles de edad y laboratorio entre 284 registros con cuatro 
 
 ## 3. Trabajo individual
 
+[Tatiana Mayte Rojas Morales](trabajos_individuales/Tatiana_Rojas/)
 
 [Humberto Jesús Maidana Palaci](trabajos_individuales/Humberto_Maidana/)
-
 
 [Génesis Kassandra Vaca Gómez](trabajos_individuales/Genesis_Vaca/)
 
