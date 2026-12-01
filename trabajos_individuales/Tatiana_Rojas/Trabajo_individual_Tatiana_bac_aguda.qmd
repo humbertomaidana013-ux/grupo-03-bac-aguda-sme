@@ -1,0 +1,165 @@
+---
+title: "Leucocitos y células en banda en sangre periférica según el diagnóstico de meningitis bacteriana aguda"
+author: "Tatiana Mayte Rojas Morales"
+lang: es
+editor: source
+---
+
+**Curso:** Sistematización y métodos estadísticos  
+**Docente:** Dr. Castro López, Segundo Vicente  
+**Sección:** Martes  
+**Grupo:** 03
+
+# Introducción y objetivo
+
+La base de datos del Grupo 03 incluye parámetros hematológicos medidos en sangre periférica y el diagnóstico registrado de meningitis bacteriana aguda. El objetivo es describir y comparar el recuento de leucocitos y el porcentaje de células en banda entre los registros con diagnóstico presente y ausente. Se trata de un análisis secundario exploratorio, sin pretensión de establecer causalidad, puntos de corte clínicos o rendimiento diagnóstico.
+
+# Importación y preparación
+
+```{r}
+#| label: importar
+library(knitr)
+base <- read.csv("bac_aguda.csv", fileEncoding = "UTF-8",
+                 check.names = FALSE, na.strings = c("", "NA"))
+stopifnot(all(c("leucocitos_sangre", "células_banda_sangre_pct",
+                "meningitis_bacteriana_aguda") %in% names(base)))
+datos <- data.frame(
+  diagnostico = factor(base$meningitis_bacteriana_aguda,
+                       levels = c("Ausente", "Presente")),
+  leucocitos = base$leucocitos_sangre,
+  bandas = base[["células_banda_sangre_pct"]]
+)
+stopifnot(is.numeric(datos$leucocitos), is.numeric(datos$bandas))
+```
+
+La base contiene `r nrow(base)` registros y `r ncol(base)` variables. El archivo original se conserva sin cambios. El porcentaje de células en banda se expresa en porcentaje, conforme al nombre de la variable. La unidad física del recuento de leucocitos no se encuentra documentada en el CSV, por lo que se conserva su escala original.
+
+## Distribución del diagnóstico
+
+```{r}
+#| label: tbl-diagnostico
+#| tbl-cap: "Distribución del diagnóstico en la base original."
+f <- table(datos$diagnostico, useNA = "always")
+tabla_dx <- data.frame(Diagnostico = c("Ausente", "Presente", "Sin dato"),
+                       n = as.integer(f),
+                       Porcentaje = round(100 * as.integer(f) / nrow(datos), 2))
+kable(tabla_dx, col.names = c("Diagnóstico", "n", "% del total"))
+```
+
+```{r}
+#| label: fig-diagnostico
+#| fig-cap: "Frecuencias del diagnóstico registrado, incluidos datos faltantes."
+#| fig-width: 7
+#| fig-height: 4
+barplot(tabla_dx$n, names.arg = tabla_dx$Diagnostico,
+        col = c("#537A9C", "#B56A4D", "#B8BDC2"),
+        ylab = "Número de registros", ylim = c(0, max(tabla_dx$n)*1.15))
+```
+
+## Datos faltantes
+
+```{r}
+#| label: tbl-faltantes
+#| tbl-cap: "Disponibilidad de las variables seleccionadas."
+faltantes <- colSums(is.na(datos))
+kable(data.frame(Variable = c("Diagnóstico", "Leucocitos en sangre", "Células en banda (%)"),
+                 Disponibles = nrow(datos) - faltantes,
+                 Faltantes = faltantes,
+                 Porcentaje = round(100 * faltantes/nrow(datos), 2)),
+      row.names = FALSE, col.names = c("Variable", "Disponibles", "Faltantes", "% faltante"))
+```
+
+Se utiliza el conjunto de registros con diagnóstico conocido y medición disponible para cada variable. No se imputan valores. Los tamaños muestrales pueden variar entre las comparaciones.
+
+# Estadística descriptiva
+
+```{r}
+#| label: tbl-descriptivos
+#| tbl-cap: "Mediana y rango intercuartílico por diagnóstico."
+variables <- c("leucocitos", "bandas")
+etiquetas <- c(leucocitos = "Leucocitos en sangre", bandas = "Células en banda (%)")
+resumir <- function(v, g) {
+  x <- datos[[v]][!is.na(datos$diagnostico) & datos$diagnostico == g]
+  x <- x[!is.na(x)]
+  q <- quantile(x, c(0.25, 0.50, 0.75), names = FALSE)
+  data.frame(Variable = unname(etiquetas[v]), Diagnostico = g,
+             n = length(x), P25 = q[1], Mediana = q[2], P75 = q[3])
+}
+tabla_desc <- do.call(rbind, lapply(variables, function(v)
+  do.call(rbind, lapply(levels(datos$diagnostico), function(g) resumir(v, g)))))
+kable(tabla_desc, digits = 2, row.names = FALSE,
+      col.names = c("Variable", "Diagnóstico", "n", "P25", "Mediana", "P75"))
+```
+
+## Distribución de leucocitos en sangre
+
+```{r}
+#| label: fig-leucocitos
+#| fig-cap: "Distribución del recuento de leucocitos en sangre por diagnóstico."
+#| fig-width: 7
+#| fig-height: 4.5
+boxplot(leucocitos ~ diagnostico, data = datos,
+        col = c("#537A9C", "#B56A4D"),
+        xlab = "Meningitis bacteriana aguda", ylab = "Leucocitos (escala original)")
+```
+
+## Distribución de células en banda
+
+```{r}
+#| label: fig-bandas
+#| fig-cap: "Distribución del porcentaje de células en banda por diagnóstico."
+#| fig-width: 7
+#| fig-height: 4.5
+boxplot(bandas ~ diagnostico, data = datos,
+        col = c("#537A9C", "#B56A4D"),
+        xlab = "Meningitis bacteriana aguda", ylab = "Células en banda (%)")
+```
+
+# Comparación inferencial
+
+Se utiliza la prueba de Wilcoxon-Mann-Whitney para dos grupos independientes, debido a la asimetría y a los valores repetidos observados en las variables. La hipótesis nula es la igualdad de distribuciones entre los grupos; la alternativa es bilateral. El nivel de significancia se fija en 0.05. Se utiliza la aproximación normal con corrección de continuidad y se ajustan los dos valores p con el método de Holm para considerar las comparaciones múltiples. Se asume independencia de los registros; no se dispone de información para comprobar posibles mediciones repetidas.
+
+```{r}
+#| label: tbl-pruebas
+#| tbl-cap: "Prueba U de Mann-Whitney y tamaño de efecto por rangos."
+comparar <- function(v) {
+  a <- datos[[v]][!is.na(datos$diagnostico) & datos$diagnostico == "Ausente"]
+  b <- datos[[v]][!is.na(datos$diagnostico) & datos$diagnostico == "Presente"]
+  a <- a[!is.na(a)]
+  b <- b[!is.na(b)]
+  prueba <- wilcox.test(b, a, alternative = "two.sided",
+                        exact = FALSE, correct = TRUE)
+  U <- unname(prueba$statistic)
+  data.frame(Variable = unname(etiquetas[v]), n_ausente = length(a),
+             n_presente = length(b), U = U, p = prueba$p.value,
+             r_biserial = 2 * U/(length(a)*length(b)) - 1)
+}
+pruebas <- do.call(rbind, lapply(variables, comparar))
+pruebas$p_Holm <- p.adjust(pruebas$p, method = "holm")
+tabla_pruebas <- pruebas
+for (v in c("p", "p_Holm")) tabla_pruebas[[v]] <- formatC(pruebas[[v]], format = "e", digits = 3)
+kable(tabla_pruebas, digits = 3, row.names = FALSE,
+      col.names = c("Variable", "n ausente", "n presente", "U", "p", "r biserial", "p Holm"))
+```
+
+La correlación biserial de rangos resume la dirección de la diferencia entre los grupos. Un valor positivo indica que las mediciones del grupo con diagnóstico presente tienden a ocupar rangos superiores a las del grupo ausente. La prueba no demuestra por sí sola una diferencia de medianas si las formas de las distribuciones difieren.
+
+# Interpretación y conclusiones
+
+La mediana de leucocitos fue `r round(tabla_desc$Mediana[1], 2)` en los registros sin meningitis y `r round(tabla_desc$Mediana[2], 2)` en los registros con meningitis. La mediana del porcentaje de células en banda fue `r tabla_desc$Mediana[3]`% y `r tabla_desc$Mediana[4]`%, respectivamente.
+
+```{r}
+#| echo: false
+#| results: asis
+for (i in seq_len(nrow(pruebas))) {
+  cat("- **", pruebas$Variable[i], ":** ",
+      if (pruebas$p_Holm[i] < 0.05) "se identificó una diferencia estadísticamente significativa entre las distribuciones" else "no se identificó una diferencia estadísticamente significativa entre las distribuciones",
+      " (p ajustado = ", formatC(pruebas$p_Holm[i], format = "e", digits = 3), ").\n", sep = "")
+}
+```
+
+En la base analizada, ambos parámetros presentan valores centrales mayores en los registros con diagnóstico presente. Los resultados describen asociaciones exploratorias en los casos disponibles; no prueban causalidad ni permiten definir criterios diagnósticos. Los datos faltantes, la ausencia de información sobre unidades del recuento y la falta de ajuste por factores de confusión limitan la interpretación y generalización.
+
+# Fuente de datos
+
+Base `bac_aguda.csv`, proporcionada para las actividades del Grupo 03. Se mantiene el archivo original. El CSV no incluye documentación suficiente para confirmar de manera independiente la procedencia clínica de los registros.
